@@ -4,9 +4,9 @@
 param()
 $ErrorActionPreference = 'Stop'
 
-$name = 'ShenxianAccessAgent'
-$root = Join-Path $env:ProgramFiles 'Shenxian Access Agent'
-$exe = Join-Path $root 'ShenxianAccessAgent.exe'
+$name = 'ShenxianShellAgent'
+$root = Join-Path $env:ProgramFiles 'Shenxian Shell Agent'
+$exe = Join-Path $root 'ShenxianShellAgent.exe'
 $config = Join-Path $root 'config.yml'
 $expected = '"{0}" -config "{1}"' -f $exe, $config
 $sc = Join-Path $env:SystemRoot 'System32\sc.exe'
@@ -18,7 +18,7 @@ if ($directory -and ($directory.Attributes -band [IO.FileAttributes]::ReparsePoi
 $serviceInfo = Get-CimInstance -ClassName Win32_Service -Filter "Name='$name'"
 if (!$serviceInfo) {
     if ($directory) { throw 'The service is missing. Inspect the remaining installation directory before removing it.' }
-    Write-Output 'Shenxian Access Agent is already uninstalled.'
+    Write-Output 'Shenxian Shell Agent is already uninstalled.'
     return
 }
 if ($serviceInfo.PathName -ne $expected) {
@@ -43,4 +43,4 @@ for ($attempt = 0; $attempt -lt 10 -and (Test-Path -LiteralPath $root); $attempt
         Start-Sleep -Milliseconds 300
     }
 }
-Write-Output 'Shenxian Access Agent was uninstalled.'
+Write-Output 'Shenxian Shell Agent was uninstalled.'

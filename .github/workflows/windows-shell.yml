@@ -1,8 +1,8 @@
-name: Windows Access Agent
+name: Windows Shell Agent
 
 on:
   push:
-    branches: ['codex/windows-access-agent-*']
+    branches: ['codex/windows-shell-agent-*']
   workflow_dispatch:
 
 permissions:
@@ -17,12 +17,12 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: '1.26.10'
-      - name: Test Windows service and access protocol
+      - name: Test Windows service and Shell protocol
         shell: pwsh
         run: |
-          $env:SHENXIAN_TEST_PACKAGE = Join-Path $env:RUNNER_TEMP 'shenxian-access-kit'
+          $env:SHENXIAN_TEST_PACKAGE = Join-Path $env:RUNNER_TEMP 'shenxian-shell-kit'
           New-Item -ItemType Directory -Path $env:SHENXIAN_TEST_PACKAGE
           Copy-Item packaging/windows/* $env:SHENXIAN_TEST_PACKAGE
-          go build -trimpath -o (Join-Path $env:SHENXIAN_TEST_PACKAGE 'ShenxianAccessAgent.exe') ./cmd/agent
+          go build -trimpath -o (Join-Path $env:SHENXIAN_TEST_PACKAGE 'ShenxianShellAgent.exe') ./cmd/agent
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           go test -v -timeout 150s ./...

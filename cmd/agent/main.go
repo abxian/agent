@@ -9,9 +9,9 @@ import (
 	"os/signal"
 )
 
-const serviceName = "ShenxianAccessAgent"
+const serviceName = "ShenxianShellAgent"
 
-var version = "shenxian-access-dev"
+var version = "shenxian-shell-dev"
 
 func printf(format string, args ...any) {
 	log.Printf(format, args...)

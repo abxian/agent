@@ -12,11 +12,11 @@ for arch in amd64 arm64; do
     stage="$scratch/$arch"
     mkdir "$stage"
     CGO_ENABLED=0 GOOS=windows GOARCH="$arch" go build -trimpath -buildvcs=false \
-        -ldflags="-s -w -X main.version=$version" -o "$stage/ShenxianAccessAgent.exe" ./cmd/agent
+        -ldflags="-s -w -X main.version=$version" -o "$stage/ShenxianShellAgent.exe" ./cmd/agent
     cp packaging/windows/*.ps1 packaging/windows/config.example.yml README.md LICENSE "$stage"
-    filename="ShenxianAccessAgent-$version-windows-$arch.zip"
+    filename="ShenxianShellAgent-$version-windows-$arch.zip"
     archive="$PWD/dist/$filename"
     rm -f "$archive"
     (cd "$stage" && zip -q "$archive" ./*)
 done
-(cd dist && shasum -a 256 "ShenxianAccessAgent-$version-windows-"*.zip > "SHA256SUMS-$version.txt")
+(cd dist && shasum -a 256 "ShenxianShellAgent-$version-windows-"*.zip > "SHA256SUMS-ShellAgent-$version.txt")

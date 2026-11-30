@@ -17,7 +17,6 @@ type config struct {
 	ClientSecret string `json:"client_secret"`
 	UUID         string `json:"uuid"`
 	DisableShell bool   `json:"disable_shell,omitempty"`
-	DisableNAT   bool   `json:"disable_nat,omitempty"`
 	CAPEM        string `json:"ca_pem,omitempty"`
 
 	roots *x509.CertPool
@@ -25,7 +24,6 @@ type config struct {
 
 type taskFeatureGates struct {
 	disableCommandExecute bool
-	disableNat            bool
 }
 
 func readConfig(path string) (config, error) {

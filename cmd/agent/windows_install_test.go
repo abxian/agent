@@ -9,7 +9,6 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
-	"io"
 	"math/big"
 	"net"
 	"os"
@@ -156,7 +155,7 @@ func TestWindowsInstalledAgent(t *testing.T) {
 			t.Fatalf("PowerShell: %v\n%s", err, output)
 		}
 	}
-	runPS("-Command", "if (Get-Service ShenxianAccessAgent -ErrorAction SilentlyContinue) { exit 1 }")
+	runPS("-Command", "if (Get-Service ShenxianShellAgent -ErrorAction SilentlyContinue) { exit 1 }")
 	invalid := filepath.Join(t.TempDir(), "invalid.yml")
 	if err := os.WriteFile(invalid, []byte("unknown_option: true\n"), 0600); err != nil {
 		t.Fatal(err)
@@ -198,10 +197,22 @@ func TestWindowsInstalledAgent(t *testing.T) {
 			}
 		}
 	}()
-	runPS("-Command", `$s=Get-CimInstance Win32_Service -Filter "Name='ShenxianAccessAgent'"; if ($s.State -ne 'Running' -or $s.StartMode -ne 'Auto' -or $s.StartName -notmatch 'LocalService$') { exit 1 }`)
+	runPS("-Command", `$s=Get-CimInstance Win32_Service -Filter "Name='ShenxianShellAgent'"; if ($s.State -ne 'Running' -or $s.StartMode -ne 'Auto' -or $s.StartName -notmatch 'LocalService$') { exit 1 }`)
 	t.Log("invalid config rollback, Windows service installation, autostart and LocalService verified")
 	tasks := takeFixtureValue(t, f.tasks, "authenticated task stream")
 	takeFixtureValue(t, f.heartbeats, "empty heartbeat")
+	// Send a real former NAT task to a loopback listener. A NAT-capable
+	// client would open an extra IO stream and connect to this address.
+	probe, err := net.ListenTCP("tcp", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer probe.Close()
+	const formerNATTaskType = 9
+	if err := tasks.Send(&pb.Task{Type: formerNATTaskType, Data: `{"StreamID":"unexpected-nat","Host":"` + probe.Addr().String() + `"}`}); err != nil {
+		t.Fatal(err)
+	}
+
 	for _, taskType := range []uint64{4, 6, 11, 13, 15, 20} {
 		if err := tasks.Send(&pb.Task{Type: taskType, Data: `{"StreamID":"unexpected"}`}); err != nil {
 			t.Fatal(err)
@@ -220,50 +231,6 @@ func TestWindowsInstalledAgent(t *testing.T) {
 		t.Fatal("unsupported task unexpectedly opened an IO stream")
 	default:
 	}
-
-	echo, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer echo.Close()
-	go func() {
-		conn, err := echo.Accept()
-		if err != nil {
-			return
-		}
-		defer conn.Close()
-		_ = conn.SetDeadline(time.Now().Add(15 * time.Second))
-		data := make([]byte, 4)
-		if _, err := io.ReadFull(conn, data); err == nil {
-			_, _ = conn.Write(data)
-		}
-	}()
-	if err := tasks.Send(&pb.Task{Type: model.TaskTypeNAT, Data: `{"StreamID":"fixture-tcp","Host":"` + echo.Addr().String() + `"}`}); err != nil {
-		t.Fatal(err)
-	}
-	nat := takeFixtureValue(t, f.streams, "NAT stream")
-	payload := []byte{0, 1, 0xfe, 0xff}
-	natDone := make(chan error, 1)
-	go func() {
-		frame, err := nat.Recv()
-		if err == nil && !bytes.Equal(frame.GetData(), []byte("\xff\x05\xff\x05fixture-tcp")) {
-			err = errors.New("wrong NAT attach frame")
-		}
-		if err == nil {
-			err = nat.Send(&pb.IOStreamData{Data: payload})
-		}
-		if err == nil {
-			frame, err = nat.Recv()
-			if err == nil && !bytes.Equal(frame.GetData(), payload) {
-				err = errors.New("NAT payload changed")
-			}
-		}
-		natDone <- err
-	}()
-	if err := takeFixtureValue(t, natDone, "NAT round trip"); err != nil {
-		t.Fatal(err)
-	}
-	t.Log("authenticated heartbeat, removed task rejection and binary TCP round trip verified")
 
 	if err := tasks.Send(&pb.Task{Type: model.TaskTypeTerminalGRPC, Data: `{"StreamID":"fixture-shell"}`}); err != nil {
 		t.Fatal(err)
@@ -291,12 +258,26 @@ func TestWindowsInstalledAgent(t *testing.T) {
 	if err := takeFixtureValue(t, shellDone, "PowerShell command output"); err != nil {
 		t.Fatal(err)
 	}
+	if err := probe.SetDeadline(time.Now().Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	probed, err := probe.Accept()
+	if err == nil {
+		probed.Close()
+		t.Fatal("removed NAT task connected to the destination")
+	}
+	var probeTimeout net.Error
+	if !errors.As(err, &probeTimeout) || !probeTimeout.Timeout() {
+		t.Fatalf("unexpected NAT probe error: %v", err)
+	}
+	t.Log("authenticated heartbeat and NAT rejection verified, with no TCP destination connection")
+
 	f.dropTasks <- struct{}{}
 	takeFixtureValue(t, f.tasks, "task stream reconnect")
-	runPS("-Command", "Restart-Service -Name ShenxianAccessAgent -ErrorAction Stop")
+	runPS("-Command", "Restart-Service -Name ShenxianShellAgent -ErrorAction Stop")
 	takeFixtureValue(t, f.tasks, "task stream after service restart")
 	runPS("-File", uninstall)
 	removed = true
-	runPS("-Command", `if ((Get-Service ShenxianAccessAgent -ErrorAction SilentlyContinue) -or (Test-Path "$env:ProgramFiles\Shenxian Access Agent")) { exit 1 }`)
+	runPS("-Command", `if ((Get-Service ShenxianShellAgent -ErrorAction SilentlyContinue) -or (Test-Path "$env:ProgramFiles\Shenxian Shell Agent")) { exit 1 }`)
 	t.Log("ConPTY PowerShell, reconnect, service restart and uninstall verified")
 }

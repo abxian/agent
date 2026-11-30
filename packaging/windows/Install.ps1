@@ -4,11 +4,11 @@
 param([Parameter(Mandatory)][string]$ConfigPath)
 $ErrorActionPreference = 'Stop'
 
-$name = 'ShenxianAccessAgent'
-$root = Join-Path $env:ProgramFiles 'Shenxian Access Agent'
-$exe = Join-Path $root 'ShenxianAccessAgent.exe'
+$name = 'ShenxianShellAgent'
+$root = Join-Path $env:ProgramFiles 'Shenxian Shell Agent'
+$exe = Join-Path $root 'ShenxianShellAgent.exe'
 $config = Join-Path $root 'config.yml'
-$source = Join-Path $PSScriptRoot 'ShenxianAccessAgent.exe'
+$source = Join-Path $PSScriptRoot 'ShenxianShellAgent.exe'
 $sc = Join-Path $env:SystemRoot 'System32\sc.exe'
 $icacls = Join-Path $env:SystemRoot 'System32\icacls.exe'
 
@@ -20,7 +20,7 @@ function Invoke-Native {
 
 if ((Get-Service -Name $name -ErrorAction SilentlyContinue) -or
     (Test-Path -LiteralPath $root) -or [System.Diagnostics.EventLog]::SourceExists($name)) {
-    throw 'Shenxian Access Agent is already installed or a previous installation still exists.'
+    throw 'Shenxian Shell Agent is already installed or a previous installation still exists.'
 }
 if (!(Test-Path -LiteralPath $source -PathType Leaf)) {
     throw 'Extract the entire package before running Install.ps1.'
@@ -41,8 +41,8 @@ try {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Uninstall.ps1') -Destination $root
 
     $command = '"{0}" -config "{1}"' -f $exe, $config
-    New-Service -Name $name -BinaryPathName $command -DisplayName 'Shenxian Access Agent' `
-        -Description 'Authenticated Shenxian dashboard TCP forwarding and PowerShell terminal' `
+    New-Service -Name $name -BinaryPathName $command -DisplayName 'Shenxian Shell Agent' `
+        -Description 'Authenticated Shenxian dashboard interactive PowerShell terminal' `
         -StartupType Manual | Out-Null
     $createdService = $true
     Invoke-Native $sc @('config', $name, 'obj=', 'NT AUTHORITY\LocalService', 'start=', 'auto')
@@ -60,7 +60,7 @@ try {
     } finally {
         $service.Dispose()
     }
-    Write-Output 'Shenxian Access Agent is installed. Confirm the device appears online in the dashboard.'
+    Write-Output 'Shenxian Shell Agent is installed. Confirm the device appears online in the dashboard.'
 } catch {
     if ($createdService) {
         Stop-Service -Name $name -ErrorAction SilentlyContinue
