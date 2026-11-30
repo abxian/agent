@@ -243,3 +243,11 @@ func (o *ioStreamWriteOwner) recordTerminalErrorLocked(err error) {
 func (o *ioStreamWriteOwner) cancel(cause error) {
 	o.cancelOnce.Do(func() { o.cancelStream(cause) })
 }
+func firstError(errorsToCheck ...error) error {
+	for _, err := range errorsToCheck {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}

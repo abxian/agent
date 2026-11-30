@@ -1,0 +1,28 @@
+name: Windows Access Agent
+
+on:
+  push:
+    branches: ['codex/windows-access-agent-*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-x64:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.10'
+      - name: Test Windows service and access protocol
+        shell: pwsh
+        run: |
+          $env:SHENXIAN_TEST_PACKAGE = Join-Path $env:RUNNER_TEMP 'shenxian-access-kit'
+          New-Item -ItemType Directory -Path $env:SHENXIAN_TEST_PACKAGE
+          Copy-Item packaging/windows/* $env:SHENXIAN_TEST_PACKAGE
+          go build -trimpath -o (Join-Path $env:SHENXIAN_TEST_PACKAGE 'ShenxianAccessAgent.exe') ./cmd/agent
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go test -v -timeout 150s ./...

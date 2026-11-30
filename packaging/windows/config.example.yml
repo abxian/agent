@@ -1,0 +1,5 @@
+server: "dashboard.example.com:443"
+client_secret: "REPLACE_WITH_THE_AGENT_SECRET"
+uuid: "REPLACE_WITH_THE_NEW_DEVICE_UUID"
+# disable_shell: true
+# disable_nat: true

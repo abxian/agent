@@ -29,8 +29,6 @@ type natHandler struct {
 	shutdownTimeout       time.Duration
 }
 
-var natHandlerForTask = newNATHandler
-
 type natSession struct {
 	parent           context.Context
 	stream           pb.ShenxianService_IOStreamClient
@@ -44,8 +42,8 @@ type natSession struct {
 	receiverDone     chan error
 }
 
-func newNATHandler() natHandler {
-	dialer := &net.Dialer{}
+func newNATHandler(client pb.ShenxianServiceClient) natHandler {
+	dialer := &net.Dialer{Timeout: 10 * time.Second}
 	return natHandler{
 		openStream: func(ctx context.Context) (pb.ShenxianService_IOStreamClient, error) {
 			return client.IOStream(ctx)
@@ -57,10 +55,6 @@ func newNATHandler() natHandler {
 		halfCloseDrainTimeout: natHalfCloseDrainTimeout,
 		shutdownTimeout:       natShutdownTimeout,
 	}
-}
-
-func handleNATTaskWithConfig(parent context.Context, gates taskFeatureGates, task *pb.Task) {
-	natHandlerForTask().run(parent, gates, task)
 }
 
 func (h natHandler) run(parent context.Context, gates taskFeatureGates, task *pb.Task) {
@@ -90,7 +84,7 @@ func (h natHandler) run(parent context.Context, gates taskFeatureGates, task *pb
 	owner := newIOStreamWriteOwner(stream, cancelStream)
 	if err := owner.Send(&pb.IOStreamData{Data: natAttachFrame(nat.StreamID)}); err != nil {
 		shutdownResult := h.shutdownOwner(parent, owner, err)
-		println("NAT exit", nat.StreamID, nil, shutdownResult.Err)
+		printf("NAT stream closed: %v", shutdownResult.Err)
 		printf("NAT 发送StreamID失败: %v", err)
 		return
 	}
@@ -98,8 +92,8 @@ func (h natHandler) run(parent context.Context, gates taskFeatureGates, task *pb
 	conn, err := h.dial(streamContext, "tcp", nat.Host)
 	if err != nil {
 		shutdownResult := h.shutdownOwner(parent, owner, err)
-		println("NAT exit", nat.StreamID, nil, shutdownResult.Err)
-		printf("NAT Dial %s 失败：%s", nat.Host, err)
+		printf("NAT stream closed: %v", shutdownResult.Err)
+		printf("could not connect to NAT destination: %v", err)
 		return
 	}
 	readerContext, cancelReader := context.WithCancelCause(parent)

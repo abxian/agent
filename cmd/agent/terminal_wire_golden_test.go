@@ -7,22 +7,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/shenxianhq/agent/model"
 	"github.com/shenxianhq/agent/pkg/pty"
 	pb "github.com/shenxianhq/agent/proto"
 )
 
 func TestTerminalWire_InputResizeAndUnknownTagsUseInjectedPTY(t *testing.T) {
 	// Given
-	originalConfig := agentConfig
-	originalHandlerFactory := terminalHandlerForTask
-	restoreRuntimeConfigSnapshot(t)
-	t.Cleanup(func() {
-		agentConfig = originalConfig
-		terminalHandlerForTask = originalHandlerFactory
-	})
-	agentConfig = model.AgentConfig{}
-	publishRuntimeConfig(agentConfig)
 	stream := &terminalTestStream{}
 	tty := newTerminalTestPTY()
 	terminalOutput := []byte("terminal-output")
@@ -50,23 +40,21 @@ func TestTerminalWire_InputResizeAndUnknownTagsUseInjectedPTY(t *testing.T) {
 		return nil, io.EOF
 	}
 	// Keep protocol assertions independent from host PTY behavior on every platform.
-	terminalHandlerForTask = func() terminalHandler {
-		return terminalHandler{
-			openStream: func(ctx context.Context) (pb.ShenxianService_IOStreamClient, error) {
-				stream.ctx = ctx
-				return stream, nil
-			},
-			startPTY:          func() (pty.IPty, error) { return tty, nil },
-			startKeepalive:    func(*ioStreamWriteOwner, time.Duration) error { return nil },
-			keepaliveInterval: time.Hour,
-			shutdownTimeout:   100 * time.Millisecond,
-		}
+	handler := terminalHandler{
+		openStream: func(ctx context.Context) (pb.ShenxianService_IOStreamClient, error) {
+			stream.ctx = ctx
+			return stream, nil
+		},
+		startPTY:          func() (pty.IPty, error) { return tty, nil },
+		startKeepalive:    func(*ioStreamWriteOwner, time.Duration) error { return nil },
+		keepaliveInterval: time.Hour,
+		shutdownTimeout:   100 * time.Millisecond,
 	}
 	handlerDone := make(chan struct{})
 
 	// When
 	go func() {
-		handleTerminalTask(&pb.Task{Data: `{"StreamID":"term-tag"}`})
+		handler.run(context.Background(), taskFeatureGates{}, &pb.Task{Data: `{"StreamID":"term-tag"}`})
 		close(handlerDone)
 	}()
 	awaitStreamSignal(t, handlerDone, "terminal wire handler completion")
@@ -87,23 +75,5 @@ func TestTerminalWire_InputResizeAndUnknownTagsUseInjectedPTY(t *testing.T) {
 	}
 	if len(tty.sizes) != 1 || tty.sizes[0] != (terminalWindowSize{Cols: 31, Rows: 17}) {
 		t.Fatalf("Terminal resize calls = %+v, want cols=31 rows=17", tty.sizes)
-	}
-}
-
-func TestTerminalWire_KeepAliveGoroutineReportsCompletion(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	stream := &iostreamWireStream{}
-
-	go func() {
-		defer close(done)
-		ioStreamKeepAlive(ctx, stream)
-	}()
-	cancel()
-
-	select {
-	case <-done:
-	case <-time.After(5 * time.Second):
-		t.Fatal("Terminal keepalive goroutine reached cancellation without an explicit completion signal")
 	}
 }

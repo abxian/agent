@@ -4,11 +4,11 @@ package pty
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sync"
 
 	"github.com/UserExistsError/conpty"
+	"golang.org/x/sys/windows"
 )
 
 var _ IPty = (*Pty)(nil)
@@ -29,16 +29,17 @@ func getExecutableFilePath() (string, error) {
 }
 
 func Start() (IPty, error) {
-	shellPath, err := exec.LookPath("powershell.exe")
-	if err != nil || shellPath == "" {
-		shellPath = "cmd.exe"
+	systemDir, err := windows.GetSystemDirectory()
+	if err != nil {
+		return nil, err
 	}
+	shellPath := filepath.Join(systemDir, "WindowsPowerShell", "v1.0", "powershell.exe")
 	path, err := getExecutableFilePath()
 	if err != nil {
 		return nil, err
 	}
 	tty, err := conpty.Start(
-		shellPath,
+		windows.EscapeArg(shellPath)+" -NoLogo -NoProfile",
 		conpty.ConPtyWorkDir(path),
 		conpty.ConPtyDimensions(defaultTerminalCols, defaultTerminalRows),
 	)

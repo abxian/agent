@@ -6,3 +6,6 @@
 dist
 /model/zconfig.go
 nezha-agent-linux
+
+# Per-device enrollment configuration
+config.yml

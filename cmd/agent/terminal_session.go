@@ -33,8 +33,6 @@ type terminalHandler struct {
 	shutdownTimeout   time.Duration
 }
 
-var terminalHandlerForTask = newTerminalHandler
-
 type terminalSession struct {
 	parent          context.Context
 	stream          pb.ShenxianService_IOStreamClient
@@ -47,7 +45,7 @@ type terminalSession struct {
 	receiverDone    chan error
 }
 
-func newTerminalHandler() terminalHandler {
+func newTerminalHandler(client pb.ShenxianServiceClient) terminalHandler {
 	return terminalHandler{
 		openStream: func(ctx context.Context) (pb.ShenxianService_IOStreamClient, error) {
 			return client.IOStream(ctx)
@@ -57,10 +55,6 @@ func newTerminalHandler() terminalHandler {
 		keepaliveInterval: terminalKeepaliveInterval,
 		shutdownTimeout:   terminalShutdownTimeout,
 	}
-}
-
-func handleTerminalTaskWithConfig(parent context.Context, gates taskFeatureGates, task *pb.Task) {
-	terminalHandlerForTask().run(parent, gates, task)
 }
 
 func (h terminalHandler) run(parent context.Context, gates taskFeatureGates, task *pb.Task) {

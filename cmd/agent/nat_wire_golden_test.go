@@ -86,9 +86,7 @@ func TestNATWire_AttachAndRawPayloadsRemainByteIdentical(t *testing.T) {
 		localPayload:  localPayload,
 		localObserved: make(chan struct{}),
 	}
-	originalClient := client
-	client = &natWireClient{stream: stream}
-	t.Cleanup(func() { client = originalClient })
+	handler := newNATHandler(&natWireClient{stream: stream})
 	serverResult := make(chan []byte, 1)
 	go func() {
 		conn, acceptErr := listener.Accept()
@@ -111,7 +109,7 @@ func TestNATWire_AttachAndRawPayloadsRemainByteIdentical(t *testing.T) {
 	task := &pb.Task{Data: `{"StreamID":"nat-wire","Host":"` + listener.Addr().String() + `"}`}
 
 	// When
-	handleNATTaskWithConfig(context.Background(), taskFeatureGates{}, task)
+	handler.run(context.Background(), taskFeatureGates{}, task)
 
 	// Then
 	if got := <-serverResult; !bytes.Equal(got, remotePayload) {
