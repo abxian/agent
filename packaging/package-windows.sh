@@ -6,17 +6,9 @@ case "$version" in
     *[!a-zA-Z0-9.-]*|.*) echo 'Invalid version' >&2; exit 2 ;;
 esac
 mkdir -p dist
-scratch=$(mktemp -d)
-trap 'rm -rf "$scratch"' EXIT
-for arch in amd64 arm64; do
-    stage="$scratch/$arch"
-    mkdir "$stage"
+for arch in amd64 arm64 386; do
+    out="dist/shenxian-agent-windows-$arch.exe"
     CGO_ENABLED=0 GOOS=windows GOARCH="$arch" go build -trimpath -buildvcs=false \
-        -ldflags="-s -w -X main.version=$version" -o "$stage/ShenxianShellAgent.exe" ./cmd/agent
-    cp packaging/windows/*.ps1 packaging/windows/config.example.yml README.md LICENSE "$stage"
-    filename="ShenxianShellAgent-$version-windows-$arch.zip"
-    archive="$PWD/dist/$filename"
-    rm -f "$archive"
-    (cd "$stage" && zip -q "$archive" ./*)
+        -ldflags="-s -w -X main.version=$version -X main.arch=$arch" -o "$out" ./cmd/agent
 done
-(cd dist && shasum -a 256 "ShenxianShellAgent-$version-windows-"*.zip > "SHA256SUMS-ShellAgent-$version.txt")
+(cd dist && shasum -a 256 shenxian-agent-windows-*.exe > "SHA256SUMS-ShellAgent-$version.txt")

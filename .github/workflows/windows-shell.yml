@@ -1,14 +1,40 @@
-name: Windows Shell Agent
+name: Shell Agent CI
 
 on:
   push:
-    branches: ['codex/windows-shell-agent-*']
+    branches:
+      - 'codex/windows-shell-agent-*'
+      - 'codex/shell-*'
+      - 'gemini/shell-*'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
+  unix-test-and-crossbuild:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.10'
+      - name: Test Shell Agent on Linux
+        run: go test -race -v -timeout 120s ./...
+      - name: Cross-compile Shell Agent binaries
+        run: |
+          for target in \
+            "linux amd64" "linux arm64" "linux 386" \
+            "darwin amd64" "darwin arm64" \
+            "freebsd amd64" \
+            "windows amd64" "windows arm64" "windows 386"; do
+            set -- $target
+            ext=""
+            [ "$1" = "windows" ] && ext=".exe"
+            CGO_ENABLED=0 GOOS="$1" GOARCH="$2" go build -trimpath -o "/tmp/shenxian-agent-$1-$2$ext" ./cmd/agent
+          done
+
   windows-x64:
     runs-on: windows-latest
     timeout-minutes: 15
@@ -17,12 +43,11 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: '1.26.10'
-      - name: Test Windows service and Shell protocol
+      - name: Test original Windows service lifecycle and Shell protocol
         shell: pwsh
         run: |
           $env:SHENXIAN_TEST_PACKAGE = Join-Path $env:RUNNER_TEMP 'shenxian-shell-kit'
           New-Item -ItemType Directory -Path $env:SHENXIAN_TEST_PACKAGE
-          Copy-Item packaging/windows/* $env:SHENXIAN_TEST_PACKAGE
-          go build -trimpath -o (Join-Path $env:SHENXIAN_TEST_PACKAGE 'ShenxianShellAgent.exe') ./cmd/agent
+          go build -trimpath -o (Join-Path $env:SHENXIAN_TEST_PACKAGE 'shenxian-agent.exe') ./cmd/agent
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           go test -v -timeout 150s ./...

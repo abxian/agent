@@ -5,7 +5,6 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
-	"log"
 	"math/rand/v2"
 	"runtime"
 	"sync"
@@ -15,6 +14,7 @@ import (
 	pb "github.com/shenxianhq/agent/proto"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/keepalive"
 )
 
@@ -24,19 +24,38 @@ const (
 	sessionLimit      = 64
 )
 
-func runAgent(ctx context.Context, c config) error {
-	// The passthrough resolver preserves the exact operator-specified endpoint.
-	conn, err := grpc.NewClient("passthrough:///"+c.Server,
-		grpc.WithTransportCredentials(credentials.NewTLS(&tls.Config{
+type taskFeatureGates struct {
+	disableCommandExecute bool
+}
+
+func dialOptionsForConfig(c model.AgentConfig) []grpc.DialOption {
+	var securityOption grpc.DialOption
+	if c.TLS {
+		tlsConfig := &tls.Config{
 			MinVersion: tls.VersionTLS12,
-			RootCAs:    c.roots,
-		})),
-		grpc.WithPerRPCCredentials(model.NewAuthHandler(c.ClientSecret, c.UUID, true)),
+			RootCAs:    c.RootCAs(),
+		}
+		if c.InsecureTLS {
+			println("WARNING: TLS certificate verification is disabled (insecure_tls=true). Use only in trusted environments.")
+			tlsConfig.InsecureSkipVerify = true // #nosec G402 -- operator explicitly opted in
+		}
+		securityOption = grpc.WithTransportCredentials(credentials.NewTLS(tlsConfig))
+	} else {
+		securityOption = grpc.WithTransportCredentials(insecure.NewCredentials())
+	}
+	return []grpc.DialOption{
+		securityOption,
+		grpc.WithPerRPCCredentials(model.NewAuthHandler(c.ClientSecret, c.UUID, c.TLS)),
 		grpc.WithKeepaliveParams(keepalive.ClientParameters{
 			Time:    60 * time.Second,
 			Timeout: rpcTimeout,
 		}),
-	)
+	}
+}
+
+func runAgent(ctx context.Context, c model.AgentConfig) error {
+	// The passthrough resolver preserves the exact operator-specified endpoint.
+	conn, err := grpc.NewClient("passthrough:///"+c.Server, dialOptionsForConfig(c)...)
 	if err != nil {
 		return errors.New("could not initialize the dashboard connection")
 	}
@@ -50,7 +69,7 @@ func runAgent(ctx context.Context, c config) error {
 		if ctx.Err() != nil {
 			break
 		}
-		log.Printf("Dashboard connection ended: %v", err)
+		printf("Dashboard connection ended: %v", err)
 		if time.Since(start) >= time.Minute {
 			delay = time.Second
 		}
@@ -62,13 +81,14 @@ func runAgent(ctx context.Context, c config) error {
 	return nil
 }
 
-func runConnection(parent context.Context, client pb.ShenxianServiceClient, c config) error {
+func runConnection(parent context.Context, client pb.ShenxianServiceClient, c model.AgentConfig) error {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
+
 	registration, stopRegistration := context.WithTimeout(ctx, rpcTimeout)
 	_, err := client.ReportSystemInfo2(registration, &pb.Host{
 		Platform: runtime.GOOS,
-		Arch:     runtime.GOARCH,
+		Arch:     arch,
 		Version:  version,
 	})
 	stopRegistration()
@@ -108,7 +128,7 @@ func runHeartbeat(parent context.Context, client pb.ShenxianServiceClient) error
 	}
 }
 
-func receiveTasks(parent context.Context, client pb.ShenxianServiceClient, c config) error {
+func receiveTasks(parent context.Context, client pb.ShenxianServiceClient, c model.AgentConfig) error {
 	ctx, cancel := context.WithCancel(parent)
 	var sessions sync.WaitGroup
 	defer func() {
@@ -120,7 +140,7 @@ func receiveTasks(parent context.Context, client pb.ShenxianServiceClient, c con
 		return fmt.Errorf("opening task stream: %w", err)
 	}
 
-	gates := taskFeatureGates{disableCommandExecute: c.DisableShell}
+	gates := taskFeatureGates{disableCommandExecute: c.ShellDisabled()}
 	terminal := newTerminalHandler(client)
 	slots := make(chan struct{}, sessionLimit)
 	for {
@@ -146,7 +166,7 @@ func receiveTasks(parent context.Context, client pb.ShenxianServiceClient, c con
 				terminal.run(ctx, gates, task)
 			})
 		default:
-			log.Print("Concurrent Shell session limit reached")
+			println("Concurrent Shell session limit reached")
 		}
 	}
 }
