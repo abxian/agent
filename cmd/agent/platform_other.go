@@ -2,7 +2,12 @@
 
 package main
 
-import "context"
+import (
+	"context"
+	"fmt"
+)
+
+func installLegacyService() error { return fmt.Errorf("service install requires Windows") }
 
 func runPlatform(ctx context.Context, path string) error {
 	c, err := readConfig(path)

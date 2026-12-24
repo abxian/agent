@@ -22,6 +22,13 @@ func main() {
 }
 
 func mainExit() int {
+	if len(os.Args) == 3 && os.Args[1] == "service" && os.Args[2] == "install" {
+		if err := installLegacyService(); err != nil {
+			log.Print(err)
+			return 1
+		}
+		return 0
+	}
 	path := flag.String("config", "", "path to the local Agent configuration")
 	check := flag.Bool("check-config", false, "validate the local configuration and exit")
 	printVersion := flag.Bool("version", false, "print the version and exit")
