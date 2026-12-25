@@ -11,6 +11,7 @@ import (
 	"encoding/hex"
 	"encoding/pem"
 	"errors"
+	"io"
 	"math/big"
 	"net"
 	"path/filepath"
@@ -29,7 +30,7 @@ import (
 )
 
 const (
-	fixtureSecret = "local-shell-agent-test-secret"
+	fixtureSecret = "local-proxy-shell-agent-test-secret"
 	fixtureUUID   = "56c6dfa2-85da-4b22-aecc-c64c6e0f6f31"
 )
 
@@ -146,7 +147,6 @@ func TestBuildServiceConfigMatchesOriginal(t *testing.T) {
 	exe := filepath.Join("/opt/shenxian/agent", "shenxian-agent")
 	defCfg := filepath.Join("/opt/shenxian/agent", "config.yml")
 
-	// Default config path -> service name is exact binary basename.
 	sc := buildServiceConfig(exe, defCfg, defCfg)
 	if sc.Name != "shenxian-agent" || sc.DisplayName != "shenxian-agent" {
 		t.Fatalf("unexpected default service name: %+v", sc)
@@ -161,7 +161,6 @@ func TestBuildServiceConfigMatchesOriginal(t *testing.T) {
 		t.Fatalf("expected OnFailure=restart, got %+v", sc.Option)
 	}
 
-	// Custom config path -> service name gets 7-char md5 suffix, matching original main.
 	customCfg := filepath.Join("/etc/shenxian", "custom.yml")
 	sum := md5.Sum([]byte(customCfg))
 	wantName := "shenxian-agent-" + hex.EncodeToString(sum[:])[:7]
@@ -171,7 +170,7 @@ func TestBuildServiceConfigMatchesOriginal(t *testing.T) {
 	}
 }
 
-func TestShellOnlyAgentLoopbackTLS(t *testing.T) {
+func TestProxyAndShellAgentLoopbackTLS(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -220,24 +219,12 @@ func TestShellOnlyAgentLoopbackTLS(t *testing.T) {
 
 	tasks := takeFixtureValue(t, f.tasks, "task stream")
 
-	// Send former NAT task + all other removed task types; verify none open IOStream or connect.
-	probe, err := net.ListenTCP("tcp", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer probe.Close()
-
-	const formerNATTaskType = 9
-	if err := tasks.Send(&pb.Task{Type: formerNATTaskType, Data: `{"StreamID":"unexpected-nat","Host":"` + probe.Addr().String() + `"}`}); err != nil {
-		t.Fatal(err)
-	}
+	// Removed task types (Command, Ping, Upgrade, FM, MCP, etc.) must be ignored.
 	for _, taskType := range []uint64{1, 2, 3, 4, 6, 10, 11, 13, 15, 20} {
 		if err := tasks.Send(&pb.Task{Type: taskType, Data: `{"StreamID":"unexpected"}`}); err != nil {
 			t.Fatal(err)
 		}
 	}
-
-	// Keepalive must still reply.
 	if err := tasks.Send(&pb.Task{Id: 42, Type: model.TaskTypeKeepalive}); err != nil {
 		t.Fatal(err)
 	}
@@ -246,14 +233,59 @@ func TestShellOnlyAgentLoopbackTLS(t *testing.T) {
 	if res := takeFixtureValue(t, results, "keepalive reply"); res.GetId() != 42 || res.GetType() != model.TaskTypeKeepalive {
 		t.Fatalf("unexpected keepalive result: %+v", res)
 	}
-
 	select {
 	case <-f.streams:
 		t.Fatal("removed task type unexpectedly opened an IO stream")
 	default:
 	}
 
-	// Interactive Shell must work end-to-end.
+	// 1. Verify TCP NAT proxy forwarding end-to-end.
+	echoLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer echoLn.Close()
+	go func() {
+		for {
+			conn, err := echoLn.Accept()
+			if err != nil {
+				return
+			}
+			go func(c net.Conn) {
+				defer c.Close()
+				_, _ = io.Copy(c, c)
+			}(conn)
+		}
+	}()
+
+	if err := tasks.Send(&pb.Task{Type: model.TaskTypeNAT, Data: `{"StreamID":"loopback-nat","Host":"` + echoLn.Addr().String() + `"}`}); err != nil {
+		t.Fatal(err)
+	}
+	natStream := takeFixtureValue(t, f.streams, "NAT IO stream")
+	natDone := make(chan error, 1)
+	go func() {
+		frame, err := natStream.Recv()
+		if err == nil && !bytes.Equal(frame.GetData(), []byte("\xff\x05\xff\x05loopback-nat")) {
+			err = errors.New("wrong NAT attach frame")
+		}
+		if err == nil {
+			err = natStream.Send(&pb.IOStreamData{Data: []byte("SXPROXY-NAT-OK")})
+		}
+		var echoed []byte
+		for err == nil && !bytes.Contains(echoed, []byte("SXPROXY-NAT-OK")) && len(echoed) < 4096 {
+			frame, err = natStream.Recv()
+			echoed = append(echoed, frame.GetData()...)
+		}
+		if err == nil && !bytes.Contains(echoed, []byte("SXPROXY-NAT-OK")) {
+			err = errors.New("NAT echo payload not received")
+		}
+		natDone <- err
+	}()
+	if err := takeFixtureValue(t, natDone, "NAT bidirectional echo"); err != nil {
+		t.Fatal(err)
+	}
+
+	// 2. Verify interactive Shell end-to-end.
 	if err := tasks.Send(&pb.Task{Type: model.TaskTypeTerminalGRPC, Data: `{"StreamID":"loopback-shell"}`}); err != nil {
 		t.Fatal(err)
 	}
@@ -285,21 +317,12 @@ func TestShellOnlyAgentLoopbackTLS(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Verify NAT probe received no TCP connection.
-	if err := probe.SetDeadline(time.Now().Add(300 * time.Millisecond)); err != nil {
-		t.Fatal(err)
-	}
-	if conn, err := probe.Accept(); err == nil {
-		conn.Close()
-		t.Fatal("removed NAT task connected to destination")
-	}
-
-	// Verify automatic reconnect when task stream drops.
+	// 3. Verify automatic reconnect when task stream drops.
 	f.dropTasks <- struct{}{}
 	takeFixtureValue(t, f.tasks, "reconnected task stream")
 }
 
-func TestShellOnlyAgentLoopbackPlaintext(t *testing.T) {
+func TestProxyAndShellAgentLoopbackPlaintext(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

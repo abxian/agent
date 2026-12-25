@@ -5,7 +5,9 @@ on:
     branches:
       - 'codex/windows-shell-agent-*'
       - 'codex/shell-*'
+      - 'codex/proxy-*'
       - 'gemini/shell-*'
+      - 'gemini/proxy-*'
   workflow_dispatch:
 
 permissions:

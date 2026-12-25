@@ -4,3 +4,4 @@ uuid: "REPLACE_WITH_THE_NEW_DEVICE_UUID"
 tls: true
 # insecure_tls: false
 # disable_command_execute: false
+# disable_nat: false

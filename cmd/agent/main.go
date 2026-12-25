@@ -19,7 +19,7 @@ import (
 )
 
 var (
-	version           = "shenxian-shell-dev"
+	version           = "shenxian-proxy-shell-dev"
 	arch              = runtime.GOARCH
 	executablePath    string
 	defaultConfigPath = loadDefaultConfigPath()
@@ -128,7 +128,7 @@ func main() {
 	}
 
 	app := &cli.App{
-		Usage:   "神仙监控 Agent (Shell)",
+		Usage:   "神仙监控 Agent (Proxy + Shell)",
 		Version: version,
 		Flags: []cli.Flag{
 			&cli.StringFlag{Name: "config", Aliases: []string{"c"}, Usage: "配置文件路径"},

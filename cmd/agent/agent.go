@@ -26,6 +26,7 @@ const (
 
 type taskFeatureGates struct {
 	disableCommandExecute bool
+	disableNat            bool
 }
 
 func dialOptionsForConfig(c model.AgentConfig) []grpc.DialOption {
@@ -140,14 +141,19 @@ func receiveTasks(parent context.Context, client pb.ShenxianServiceClient, c mod
 		return fmt.Errorf("opening task stream: %w", err)
 	}
 
-	gates := taskFeatureGates{disableCommandExecute: c.ShellDisabled()}
+	gates := taskFeatureGates{
+		disableCommandExecute: c.ShellDisabled(),
+		disableNat:            c.DisableNat,
+	}
 	terminal := newTerminalHandler(client)
+	nat := newNATHandler(client)
 	slots := make(chan struct{}, sessionLimit)
 	for {
 		task, err := stream.Recv()
 		if err != nil {
 			return fmt.Errorf("receiving dashboard tasks: %w", err)
 		}
+		var run func(context.Context, taskFeatureGates, *pb.Task)
 		switch task.GetType() {
 		case model.TaskTypeKeepalive:
 			if err := stream.Send(&pb.TaskResult{Id: task.GetId(), Type: task.GetType()}); err != nil {
@@ -155,6 +161,9 @@ func receiveTasks(parent context.Context, client pb.ShenxianServiceClient, c mod
 			}
 			continue
 		case model.TaskTypeTerminalGRPC:
+			run = terminal.run
+		case model.TaskTypeNAT:
+			run = nat.run
 		default:
 			continue
 		}
@@ -163,10 +172,10 @@ func receiveTasks(parent context.Context, client pb.ShenxianServiceClient, c mod
 		case slots <- struct{}{}:
 			sessions.Go(func() {
 				defer func() { <-slots }()
-				terminal.run(ctx, gates, task)
+				run(ctx, gates, task)
 			})
 		default:
-			println("Concurrent Shell session limit reached")
+			println("Concurrent Shell and NAT session limit reached")
 		}
 	}
 }

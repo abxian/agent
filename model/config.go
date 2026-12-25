@@ -27,6 +27,7 @@ type AgentConfig struct {
 	Debug                 bool   `json:"debug,omitempty"`
 	DisableCommandExecute bool   `json:"disable_command_execute,omitempty"`
 	DisableShell          bool   `json:"disable_shell,omitempty"`
+	DisableNat            bool   `json:"disable_nat,omitempty"`
 	CAPEM                 string `json:"ca_pem,omitempty"`
 
 	filePath string
@@ -175,6 +176,14 @@ func (c *AgentConfig) applyEnv() (bool, error) {
 			return false, fmt.Errorf("invalid SX_DISABLE_SHELL %q: %w", v, err)
 		}
 		c.DisableShell = b
+		applied = true
+	}
+	if v := strings.TrimSpace(os.Getenv("SX_DISABLE_NAT")); v != "" {
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			return false, fmt.Errorf("invalid SX_DISABLE_NAT %q: %w", v, err)
+		}
+		c.DisableNat = b
 		applied = true
 	}
 	if v := os.Getenv("SX_CA_PEM"); strings.TrimSpace(v) != "" {
