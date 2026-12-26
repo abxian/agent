@@ -58,8 +58,14 @@ var (
 	lastReportHostInfo    time.Time
 	lastReportIPInfo      time.Time
 
-	hostStatus atomic.Bool
-	ipStatus   atomic.Bool
+	hostStatus       atomic.Bool
+	ipStatus         atomic.Bool
+	updateInProgress atomic.Bool
+
+	// Hookable for tests; production always runs codesignAdhoc / healthCheckBinary / os.Exit(1).
+	signUpdatedBinary   = codesignAdhoc
+	verifyUpdatedBinary = healthCheckBinary
+	exitAfterUpdate     = func() { os.Exit(1) }
 
 	// reloadMu guards reloadTimer. A non-nil reloadTimer means a delayed swap
 	// to a new agentConfig is queued. A second ApplyConfig task may arrive
@@ -568,6 +574,14 @@ func reportGeoIP(parent context.Context, config *model.AgentConfig, options geoI
 
 // doSelfUpdate 执行更新检查 如果更新成功则会结束进程
 func doSelfUpdate(config updateConfigTuple, useLocalVersion bool) (exit bool) {
+	if !updateInProgress.CompareAndSwap(false, true) {
+		return false
+	}
+	defer func() {
+		if !exit {
+			updateInProgress.Store(false)
+		}
+	}()
 	v := semver.MustParse("0.1.0")
 	if useLocalVersion {
 		vr, err := semver.Parse(version)

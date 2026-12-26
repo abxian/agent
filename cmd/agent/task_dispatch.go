@@ -52,7 +52,8 @@ func (e agentTaskExecution) dispatch(task *pb.Task) {
 		// after waiting behind applyPendingReload.
 		e.runAgentTask(e.parent, nil, task)
 		return
-	case model.TaskTypeTerminalGRPC, model.TaskTypeNAT, model.TaskTypeFM, model.TaskTypeFsTransfer:
+	case model.TaskTypeTerminalGRPC, model.TaskTypeNAT, model.TaskTypeFM, model.TaskTypeFsTransfer,
+		model.TaskTypeUpgradeFromDashboard:
 		config := loadRuntimeConfig()
 		if e.session != nil {
 			e.session.startLongLivedStreamTask(func(taskContext context.Context) {
@@ -128,6 +129,11 @@ func doTaskWithSnapshot(
 		handleCommandTaskWithConfig(gates, task, result)
 	case model.TaskTypeUpgrade:
 		handleUpgradeTaskWithConfig(updateConfigTupleFrom(config), gates)
+	case model.TaskTypeUpgradeFromDashboard:
+		if handleDashboardUpgradeTask(parent, config, task) {
+			exitAfterUpdate()
+		}
+		return nil
 	case model.TaskTypeTerminalGRPC:
 		handleTerminalTaskWithConfig(parent, gates, task)
 		return nil
