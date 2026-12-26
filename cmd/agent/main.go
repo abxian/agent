@@ -691,17 +691,30 @@ func doSelfUpdate(config updateConfigTuple, useLocalVersion bool) (exit bool) {
 	return
 }
 
-// dufsAgentBase 是神仙监控国内分发源 agent 二进制目录。
-const dufsAgentBase = "https://sxy.sxnn.de:5443/sxjc/releases/agent"
+// dufsAgentBase 是神仙监控主分发源 agent 二进制目录（Shell Workbench /files/shenxian-agent/releases）。
+const dufsAgentBase = "https://shell.010199.xyz:5443/files/shenxian-agent/releases"
+
+func resolveAgentUpdateBaseURL() string {
+	raw := strings.TrimSpace(os.Getenv("SX_AGENT_UPDATE_BASE_URL"))
+	if raw == "" {
+		return dufsAgentBase
+	}
+	u, err := url.Parse(raw)
+	if err != nil || !strings.EqualFold(u.Scheme, "https") || u.Host == "" {
+		return dufsAgentBase
+	}
+	return strings.TrimRight(raw, "/")
+}
 
 // selfUpdateFromDufs 尝试从国内 dufs 源更新 agent 二进制。
 // 返回 (是否已替换为新版本, error)。任何网络/解析/下载/校验/替换失败都返回 error，
 // 由调用方回退到 GitHub。替换使用原子写入+失败自动回滚，确保即使更新出问题
 // 也绝不破坏正在运行的 agent（保持稳定连接，下个周期可重试）。
 func selfUpdateFromDufs(current semver.Version) (bool, error) {
+	baseURL := resolveAgentUpdateBaseURL()
 	client := &http.Client{Timeout: 90 * time.Second}
 
-	verBody, err := dufsGet(client, dufsAgentBase+"/version.txt", 1<<10)
+	verBody, err := dufsGet(client, baseURL+"/version.txt", 1<<10)
 	if err != nil {
 		return false, fmt.Errorf("读取 version.txt: %w", err)
 	}
@@ -720,13 +733,13 @@ func selfUpdateFromDufs(current semver.Version) (bool, error) {
 	}
 	name := fmt.Sprintf("%s-%s-%s%s", binaryName, runtime.GOOS, runtime.GOARCH, ext)
 
-	binData, err := dufsGet(client, dufsAgentBase+"/"+name, 256<<20)
+	binData, err := dufsGet(client, baseURL+"/"+name, 256<<20)
 	if err != nil {
 		return false, fmt.Errorf("下载 %s: %w", name, err)
 	}
 
-	// 校验和（dufs 提供 checksums.txt 时）：拒绝坏包，避免替换成损坏的二进制。
-	if sumBody, serr := dufsGet(client, dufsAgentBase+"/checksums.txt", 1<<20); serr == nil {
+	// 校验和（发布目录提供 checksums.txt 时）：拒绝坏包，避免替换成损坏的二进制。
+	if sumBody, serr := dufsGet(client, baseURL+"/checksums.txt", 1<<20); serr == nil {
 		if want := parseChecksum(sumBody, name); want != nil {
 			got := sha256.Sum256(binData)
 			if !bytes.Equal(got[:], want) {

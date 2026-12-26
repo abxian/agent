@@ -327,3 +327,20 @@ func TestDashboardUpgradeTaskAttachesAndRequestsRestart(t *testing.T) {
 		t.Fatalf("hello=%q closed=%v", stream.sent[0], stream.closed)
 	}
 }
+
+func TestResolveAgentUpdateBaseURL(t *testing.T) {
+	t.Setenv("SX_AGENT_UPDATE_BASE_URL", "")
+	if got := resolveAgentUpdateBaseURL(); got != "https://shell.010199.xyz:5443/files/shenxian-agent/releases" {
+		t.Fatalf("default base=%q", got)
+	}
+
+	t.Setenv("SX_AGENT_UPDATE_BASE_URL", "https://custom.example.com/files/agent///")
+	if got := resolveAgentUpdateBaseURL(); got != "https://custom.example.com/files/agent" {
+		t.Fatalf("override base=%q", got)
+	}
+
+	t.Setenv("SX_AGENT_UPDATE_BASE_URL", "http://insecure.example.com/files/agent")
+	if got := resolveAgentUpdateBaseURL(); got != dufsAgentBase {
+		t.Fatalf("insecure override must fall back, got=%q", got)
+	}
+}
