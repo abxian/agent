@@ -61,11 +61,12 @@ var (
 	hostStatus       atomic.Bool
 	ipStatus         atomic.Bool
 	updateInProgress atomic.Bool
+	activeSession    atomic.Pointer[connectionSession]
 
-	// Hookable for tests; production always runs codesignAdhoc / healthCheckBinary / os.Exit(1).
+	// Hookable for tests; production always runs codesignAdhoc / healthCheckBinary / defaultExitAfterUpdate.
 	signUpdatedBinary   = codesignAdhoc
 	verifyUpdatedBinary = healthCheckBinary
-	exitAfterUpdate     = func() { os.Exit(1) }
+	exitAfterUpdate     = defaultExitAfterUpdate
 
 	// reloadMu guards reloadTimer. A non-nil reloadTimer means a delayed swap
 	// to a new agentConfig is queued. A second ApplyConfig task may arrive
@@ -270,7 +271,7 @@ func run() {
 	// 定时检查更新
 	if _, err := semver.Parse(version); err == nil && !startupConfig.disableAutoUpdate {
 		if doSelfUpdate(updateConfigTupleFrom(loadRuntimeConfig()), true) {
-			os.Exit(1)
+			exitAfterUpdate()
 		}
 		go func() {
 			var interval time.Duration
@@ -281,7 +282,7 @@ func run() {
 			}
 			for range time.Tick(interval) {
 				if doSelfUpdate(updateConfigTupleFrom(loadRuntimeConfig()), true) {
-					os.Exit(1)
+					exitAfterUpdate()
 				}
 			}
 		}()
@@ -311,7 +312,9 @@ func run() {
 		client = pb.NewShenxianServiceClient(conn)
 		printf("Connection to %s established", connectionConfig.Server)
 		session := newConnectionSession(context.Background())
+		activeSession.Store(session)
 		reconnectSession := func(cause error) {
+			activeSession.CompareAndSwap(session, nil)
 			graceContext, cancelGrace := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancelGrace()
 			reconnectAfterSessionExit(session, sessionShutdown{graceContext: graceContext, cause: cause}, retry)
@@ -380,6 +383,13 @@ func openReportState(
 	return reportSession, nil
 }
 
+func serviceDependenciesForPlatform(platform string) []string {
+	if platform == "linux-systemd" {
+		return []string{"After=network-online.target time-sync.target"}
+	}
+	return nil
+}
+
 func runService(action string, path string) {
 	startupConfig := startupConfigViewFrom(loadRuntimeConfig())
 	winConfig := map[string]interface{}{
@@ -400,6 +410,9 @@ func runService(action string, path string) {
 		Description:      "神仙监控 Agent",
 		WorkingDirectory: filepath.Dir(executablePath),
 		Option:           winConfig,
+	}
+	if sys := service.ChosenSystem(); sys != nil {
+		svcConfig.Dependencies = serviceDependenciesForPlatform(sys.String())
 	}
 
 	prg := &commands.Program{
@@ -871,7 +884,7 @@ func handleUpgradeTaskWithConfig(config updateConfigTuple, gates taskFeatureGate
 		return
 	}
 	if doSelfUpdate(config, false) {
-		os.Exit(1)
+		exitAfterUpdate()
 	}
 }
 
